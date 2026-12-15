@@ -16,7 +16,7 @@ readonly sface_sha256=2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc140
 readonly sface_size=9896933
 
 install_pinned_howdy() {
-  local build_dir package
+  local build_dir package cache_dir arch
 
   if [[ ! -f $howdy_package_dir/PKGBUILD || ! -f $howdy_package_dir/polkit-camera.conf ]]; then
     echo -e "\\e[31mPinned Howdy packaging files are missing from $howdy_package_dir.\\e[0m" >&2
@@ -29,7 +29,12 @@ install_pinned_howdy() {
   # root. The recipe itself pins the upstream v3.4.0 commit archive by SHA-256;
   # all compiler/runtime dependencies are then resolved from pacman's signed
   # official Arch repositories rather than executing mutable AUR build code.
-  build_dir=$(mktemp -d)
+  # Keep the workspace under a private user directory rather than /tmp (1777),
+  # because howdy-next's security tests reject group/world-writable ancestors.
+  cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
+  mkdir -p -m 700 "$cache_dir"
+  build_dir=$(mktemp -d "$cache_dir/howdy-next-build.XXXXXX")
+  chmod 700 "$build_dir"
   cleanup_howdy_build() { rm -rf -- "$build_dir"; }
   trap cleanup_howdy_build EXIT
 
@@ -41,8 +46,9 @@ install_pinned_howdy() {
     makepkg --verifysource
     makepkg --syncdeps --cleanbuild --force --noconfirm
 
+    arch=$(uname -m)
     package=$(find . -maxdepth 1 -type f \
-      -name "howdy-next-${howdy_version}-1-x86_64.pkg.tar.*" \
+      -name "howdy-next-${howdy_version}-1-${arch}.pkg.tar.*" \
       ! -name "*-debug-*" -print -quit)
     if [[ -z $package ]]; then
       echo "Pinned Howdy package build completed without the expected package artifact." >&2
