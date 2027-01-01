@@ -15,6 +15,36 @@ readonly sface_model=/usr/share/howdy/models/face_recognition_sface_2021dec_int8
 readonly sface_sha256=2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a
 readonly sface_size=9896933
 
+# Print each folder from $1 up to / that the group or other users can write to.
+writable_folders() {
+  local dir mode
+  dir=$(realpath -- "$1")
+  while true; do
+    mode=$(stat -c %a -- "$dir")
+    if ((8#$mode & 8#022)); then
+      echo "$dir"
+    fi
+    [[ $dir == / ]] && return 0
+    dir=$(dirname -- "$dir")
+  done
+}
+
+# howdy-next's tests fail, after the whole compile, if any folder above the
+# build is writable by others. Say so up front. Only report it: the folders
+# belong to the user, and sharing one may be deliberate.
+require_private_build_path() {
+  local folders
+  folders=$(writable_folders "$1")
+  [[ -z $folders ]] && return 0
+
+  echo -e "\e[31mThe build folder is not private, so Howdy's own tests would fail.\e[0m" >&2
+  echo "The group or other users can write to:" >&2
+  echo "$folders" >&2
+  echo "If a folder is yours and not shared on purpose, run: chmod go-w <folder>" >&2
+  echo "Otherwise set XDG_CACHE_HOME to a private folder. Then rerun setup." >&2
+  exit 1
+}
+
 install_pinned_howdy() {
   local build_dir package cache_dir arch
 
@@ -28,11 +58,13 @@ install_pinned_howdy() {
   # user-owned build directory because makepkg correctly refuses to build as
   # root. The recipe itself pins the upstream v3.4.0 commit archive by SHA-256;
   # all compiler/runtime dependencies are then resolved from pacman's signed
-  # official Arch repositories rather than executing mutable AUR build code.
+  # repositories (Arch on x86_64, Arch Linux ARM on aarch64) rather than
+  # executing mutable AUR build code.
   # Keep the workspace under a private user directory rather than /tmp (1777),
   # because howdy-next's security tests reject group/world-writable ancestors.
   cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
   mkdir -p -m 700 "$cache_dir"
+  require_private_build_path "$cache_dir"
   build_dir=$(mktemp -d "$cache_dir/howdy-next-build.XXXXXX")
   chmod 700 "$build_dir"
   cleanup_howdy_build() { rm -rf -- "$build_dir"; }
@@ -197,10 +229,10 @@ setup_howdy_device() {
 echo -e "\e[32mSetting up IR camera for face authentication.\n\e[0m"
 
 # v4l-utils is what the probe below reads formats with, and without it the
-# probe can only answer "no". It's a few hundred KB from the official repos and
+# probe can only answer "no". It's a few hundred KB from the distro repos and
 # installs no daemon, so pulling it in ahead of the hardware gate is a cheaper
 # trade than never detecting an IR camera at all. Everything expensive — the
-# AUR build, the models — still waits behind the gate.
+# Howdy build, the models — still waits behind the gate.
 if ! command -v v4l2-ctl &>/dev/null; then
   echo "Installing required packages..."
   omarchy-pkg-add v4l-utils

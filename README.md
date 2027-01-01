@@ -8,7 +8,7 @@ If your laptop doesn't have a Windows-Hello-shaped IR sensor next to its webcam,
 
 ## Status
 
-Personal project, shaped to plausibly upstream into Omarchy someday (see `SPEC.md`) but shipped here as a standalone plugin in the meantime. Developed and tested on exactly one machine (see [Hardware notes](#hardware-notes)). Expect rough edges on hardware other than that one.
+Personal project, shaped to plausibly upstream into Omarchy someday (see `SPEC.md`) but shipped here as a standalone plugin in the meantime. Developed and tested by the maintainer on exactly one x86_64 machine. ARM (`aarch64`) is also supported, but only a contributor has tested it, on one laptop (see [Hardware notes](#hardware-notes)). Expect rough edges on any other hardware.
 
 ## What this actually is
 
@@ -36,7 +36,7 @@ What each step does:
 
 1. **`omarchy plugin add <url>`** — clones this repo into `~/.config/omarchy/plugins/io.github.pb3975.face-auth/`. This alone does not enable it or run anything.
 2. **`bash scripts/install.sh`** — run from the plugin checkout. Installs the three scripts as root-owned `0755` files in Omarchy's command directory and `/usr/bin` (`sudo install`, one prompt), so `omarchy setup security face` / `omarchy remove security face` exist as commands. They are copies rather than links into the user-writable checkout; after updating or editing the checkout, rerun `install.sh` to install the new command bytes. The installer also checks `~/.config/omarchy/plugins/io.github.pb3975.face-auth`: if `omarchy plugin add` already made that a real directory, it's left alone; if it doesn't exist yet, `install.sh` symlinks the checkout in itself as a dev-style shortcut. Either way, still no PAM edits, no Howdy build, and no enrollment.
-3. **`omarchy setup security face`** — the interactive part. Requires sudo. In order: installs `v4l-utils` if missing, runs `omarchy-hw-ir-camera` and bails with an error if no IR camera is found, builds `howdy-next` **3.4.0** from upstream commit `b0b3d290cbd38a0a44f6bf0a37b414210acf8276` using the root-owned PKGBUILD installed with this plugin, and rejects the upstream source archive unless its SHA-256 is `bfd1e5f3c379bb99e5df13ac086e1e4b90c07f4f474131293327a84346428144`. Build/runtime dependencies come from pacman's signed official Arch repositories; no AUR PKGBUILD is executed. It then runs `sudo howdy download-models` and independently rechecks the exact YuNet/SFace model byte sizes and SHA-256 values embedded by that pinned Howdy release before enrollment continues. Finally it points Howdy's `device_path` at the detected IR node in `/etc/howdy/config.ini`, walks you through `sudo howdy add` and `sudo howdy test`, and **only if both succeed** writes PAM config. A failed source/model verification, enrollment, or face test aborts before PAM is enabled.
+3. **`omarchy setup security face`** — the interactive part. Requires sudo. In order: installs `v4l-utils` if missing, runs `omarchy-hw-ir-camera` and bails with an error if no IR camera is found, builds `howdy-next` **3.4.0** from upstream commit `b0b3d290cbd38a0a44f6bf0a37b414210acf8276` using the root-owned PKGBUILD installed with this plugin, and rejects the upstream source archive unless its SHA-256 is `bfd1e5f3c379bb99e5df13ac086e1e4b90c07f4f474131293327a84346428144`. Build/runtime dependencies come from the signed repositories your pacman is configured to use: Arch on x86_64, Arch Linux ARM on ARM (see [Security](#security)). No AUR PKGBUILD is executed. It then runs `sudo howdy download-models` and independently rechecks the exact YuNet/SFace model byte sizes and SHA-256 values embedded by that pinned Howdy release before enrollment continues. Finally it points Howdy's `device_path` at the detected IR node in `/etc/howdy/config.ini`, walks you through `sudo howdy add` and `sudo howdy test`, and **only if both succeed** writes PAM config. A failed source/model verification, enrollment, or face test aborts before PAM is enabled.
 4. **`omarchy plugin enable io.github.pb3975.face-auth`** — switches the lock screen from Omarchy's stock lock plugin to this one, which is the copy that knows how to drive the face PAM service. `sudo` and polkit face auth work as soon as step 3 finishes; the lock screen only gets it once this step runs.
 
 ### What gets touched
@@ -73,6 +73,7 @@ Read this before you decide how much to trust it.
 - Every PAM line this adds is `sufficient`, never `requisite` or `required`. A face match is accepted as *enough* to authenticate, but your password is never disabled or bypassed as a fallback — it's wired to always still work if the camera fails, doesn't recognize you, or isn't configured at all. This is the same posture Omarchy's fingerprint and fido2 setup scripts already take; face auth doesn't tighten or loosen it.
 - The clamshell gate (`omarchy-hw-laptop-closed`) sits ahead of `pam_howdy.so` everywhere it's wired in, so a closed lid skips straight to password instead of burning Howdy's capture timeout against a black frame.
 - **Supply-chain inputs are pinned.** The plugin does not execute the mutable AUR `howdy-next` recipe. Its root-owned PKGBUILD verifies the exact upstream v3.4.0 source archive by SHA-256 before compiling. Howdy's two OpenCV model URLs are commit-pinned, Howdy verifies their hashes/sizes before publishing them, and the setup script independently verifies the same model hashes/sizes again. `.github/workflows/security-pins.yml` downloads those exact inputs on every push/PR so drift fails CI.
+- **On ARM, you also trust Arch Linux ARM.** Official Arch publishes x86_64 packages only. On ARM, the compiler and libraries that build Howdy (OpenCV, for example) come from [Arch Linux ARM](https://archlinuxarm.org), a separate project that builds and signs its own packages. pacman still checks those signatures, but against Arch Linux ARM's keys, not Arch's. An ARM install already relies on that project for its base system, so this adds no new party there. The Howdy source and face model pins are the same on both architectures.
 - **This does not unlock Bitwarden, or any other password-manager vault.** Face auth here is local OS authentication only — `sudo`, polkit, the lock screen. Bitwarden's Linux client has no PAM-mediated unlock path; it's master-password (optionally + TOTP/FIDO2 inside Bitwarden itself) regardless of what's configured here. Don't expect a face scan to open your vault — it never will, by design and by the limits of what Bitwarden exposes.
 
 ## Maintenance
@@ -104,9 +105,10 @@ If you're running the dev-shortcut install path (`install.sh`'s symlink into `~/
 
 ```
 bash tests/remove-security-face.sh
+bash tests/setup-build-folder.sh
 ```
 
-This runs `omarchy-remove-security-face` against synthetic PAM files in a temporary directory, with `sudo` and the package commands stubbed. It needs no root and no camera, and it never touches your real `/etc/pam.d`. CI runs it on every push and pull request.
+The first runs `omarchy-remove-security-face` against synthetic PAM files in a temporary directory. The second checks that setup refuses a build folder that other users can write to. Both stub `sudo` and the package commands. They need no root and no camera, and never touch your real `/etc/pam.d`. CI runs them on every push and pull request.
 
 ### Repo layout
 
@@ -122,6 +124,7 @@ packaging/howdy-next/PKGBUILD         pinned upstream Howdy source build recipe
 packaging/howdy-next/polkit-camera.conf bounded polkit >=127 camera-access drop-in
 .github/workflows/security-pins.yml   verifies source/model pins and shell syntax, runs the tests
 tests/remove-security-face.sh        removal tests, no root or camera needed
+tests/setup-build-folder.sh          build folder tests, no root or camera needed
 scripts/omarchy-hw-ir-camera         hardware probe (hidden from menus, omarchy:hidden)
 scripts/omarchy-setup-security-face  omarchy setup security face
 scripts/omarchy-remove-security-face omarchy remove security face
@@ -131,11 +134,13 @@ SPEC.md                              design notes / rationale this was built fro
 
 ## Hardware notes
 
-Developed and tested on one machine: **ASUS ROG Zephyrus G14 2024 (GA402)**. Its IR node presents as `GREY` at 640x360@15fps, with the IR emitter strobing on alternating frames rather than staying lit continuously — every other captured frame comes back dark. `howdy-next`'s `dark_threshold` setting is what makes it tolerate that; nothing in this repo does extra frame filtering of its own.
+The maintainer develops and tests on one machine: **ASUS ROG Zephyrus G14 2024 (GA402)**. Its IR node presents as `GREY` at 640x360@15fps, with the IR emitter strobing on alternating frames rather than staying lit continuously — every other captured frame comes back dark. `howdy-next`'s `dark_threshold` setting is what makes it tolerate that; nothing in this repo does extra frame filtering of its own.
 
 On this machine the IR emitter fires without any extra configuration. If yours doesn't — camera detects fine, `omarchy-hw-ir-camera` passes, but frames come back permanently dark or the emitter never lights up — that's a firmware/ACPI quirk on some laptops, and the community tool for it is [`linux-enable-ir-emitter`](https://aur.archlinux.org/packages/linux-enable-ir-emitter) (AUR). It is not integrated into this plugin; you'd need to configure it yourself, separately, before `omarchy setup security face` will have a usable image to enroll against.
 
-Other laptops with IR cameras are untested. The detection logic (`scripts/omarchy-hw-ir-camera`) matches on "capture node offering only greyscale formats," not on this laptop's vendor strings, specifically so it isn't overfit to one webcam — but the greyscale-second-node-next-to-RGB pairing itself hasn't been verified against other hardware.
+**ARM:** a contributor, [digitizellc](https://github.com/digitizellc), reported a full working setup (`sudo`, polkit and lock screen) on one laptop: an ASUS Zenbook 14 UX3480QA (Qualcomm Snapdragon, `aarch64`) with Omarchy 4.6.1. Its IR node presents as `GREY` at 360x360@15fps. The maintainer has not tested ARM, and CI does not build on it.
+
+Other laptops with IR cameras are untested. The detection logic (`scripts/omarchy-hw-ir-camera`) matches on "capture node offering only greyscale formats," not on this laptop's vendor strings, specifically so it isn't overfit to one webcam — but the greyscale-second-node-next-to-RGB pairing itself hasn't been verified beyond these two laptops.
 
 ## Troubleshooting
 
@@ -144,6 +149,12 @@ Other laptops with IR cameras are untested. The detection logic (`scripts/omarch
 omarchy-hw-ir-camera; echo $?
 ```
 `0` and a `/dev/v4l/by-path/...` (or `/dev/videoN`) path means it found a greyscale-only node. `1` and no output means it didn't — check `v4l2-ctl --list-devices` and confirm your IR node really is greyscale-only and not just guessed at.
+
+**Setup says the build folder is not private.** Howdy's own tests, which run during the build, fail if the group or other users can write to any folder above the build. Setup builds in `~/.cache` (or `$XDG_CACHE_HOME`), so it checks that path first and lists each folder that would fail. It never changes your folders. If a listed folder is yours and you don't share it on purpose, remove the extra write access. For example:
+```
+chmod go-w ~/.cache
+```
+Otherwise, set `XDG_CACHE_HOME` to a private folder for that one run.
 
 **Is face matching actually working?**
 ```
