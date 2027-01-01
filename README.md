@@ -25,7 +25,8 @@ Once configured, the lock screen runs a short burst of **3 face-match attempts**
 ## Install
 
 ```
-omarchy plugin add https://github.com/pb3975/omarchy-face-auth   # placeholder URL
+omarchy plugin add https://github.com/pb3975/omarchy-face-auth
+cd ~/.config/omarchy/plugins/io.github.pb3975.face-auth
 bash scripts/install.sh
 omarchy setup security face
 omarchy plugin enable io.github.pb3975.face-auth
@@ -34,7 +35,7 @@ omarchy plugin enable io.github.pb3975.face-auth
 What each step does:
 
 1. **`omarchy plugin add <url>`** — clones this repo into `~/.config/omarchy/plugins/io.github.pb3975.face-auth/`. This alone does not enable it or run anything.
-2. **`bash scripts/install.sh`** — installs the three scripts as root-owned `0755` files in Omarchy's command directory and `/usr/bin` (`sudo install`, one prompt), so `omarchy setup security face` / `omarchy remove security face` exist as commands. They are copies rather than links into the user-writable checkout; after updating or editing the checkout, rerun `install.sh` to install the new command bytes. The installer also checks `~/.config/omarchy/plugins/io.github.pb3975.face-auth`: if `omarchy plugin add` already made that a real directory, it's left alone; if it doesn't exist yet, `install.sh` symlinks the checkout in itself as a dev-style shortcut. Either way, still no PAM edits, no Howdy build, and no enrollment.
+2. **`bash scripts/install.sh`** — run from the plugin checkout. Installs the three scripts as root-owned `0755` files in Omarchy's command directory and `/usr/bin` (`sudo install`, one prompt), so `omarchy setup security face` / `omarchy remove security face` exist as commands. They are copies rather than links into the user-writable checkout; after updating or editing the checkout, rerun `install.sh` to install the new command bytes. The installer also checks `~/.config/omarchy/plugins/io.github.pb3975.face-auth`: if `omarchy plugin add` already made that a real directory, it's left alone; if it doesn't exist yet, `install.sh` symlinks the checkout in itself as a dev-style shortcut. Either way, still no PAM edits, no Howdy build, and no enrollment.
 3. **`omarchy setup security face`** — the interactive part. Requires sudo. In order: installs `v4l-utils` if missing, runs `omarchy-hw-ir-camera` and bails with an error if no IR camera is found, builds `howdy-next` **3.4.0** from upstream commit `b0b3d290cbd38a0a44f6bf0a37b414210acf8276` using the root-owned PKGBUILD installed with this plugin, and rejects the upstream source archive unless its SHA-256 is `bfd1e5f3c379bb99e5df13ac086e1e4b90c07f4f474131293327a84346428144`. Build/runtime dependencies come from pacman's signed official Arch repositories; no AUR PKGBUILD is executed. It then runs `sudo howdy download-models` and independently rechecks the exact YuNet/SFace model byte sizes and SHA-256 values embedded by that pinned Howdy release before enrollment continues. Finally it points Howdy's `device_path` at the detected IR node in `/etc/howdy/config.ini`, walks you through `sudo howdy add` and `sudo howdy test`, and **only if both succeed** writes PAM config. A failed source/model verification, enrollment, or face test aborts before PAM is enabled.
 4. **`omarchy plugin enable io.github.pb3975.face-auth`** — switches the lock screen from Omarchy's stock lock plugin to this one, which is the copy that knows how to drive the face PAM service. `sudo` and polkit face auth work as soon as step 3 finishes; the lock screen only gets it once this step runs.
 
@@ -54,12 +55,12 @@ All three PAM edits are idempotent (`grep -q` before `sed -i`) and use `sufficie
 
 ```
 omarchy remove security face
-scripts/uninstall.sh
+bash ~/.config/omarchy/plugins/io.github.pb3975.face-auth/scripts/uninstall.sh
 omarchy plugin remove io.github.pb3975.face-auth
 ```
 
 1. **`omarchy remove security face`** — strips every `pam_howdy.so` line (and the clamshell gate directly above it, but *not* one that belongs to fingerprint in the same file) from `/etc/pam.d/sudo` and `/etc/pam.d/polkit-1`, deletes `/etc/pam.d/omarchy-lock-face`, and drops the `howdy-next` package. If any file in `/etc/pam.d` still references `pam_howdy.so` after that, it stops and leaves the package installed rather than strand a PAM stack on a missing module. **Enrolled face models under `/etc/howdy` are left on disk** — this mirrors how `omarchy remove security fingerprint` leaves enrolled prints behind in `/var/lib/fprint` rather than wiping them as a side effect of unwiring PAM. Run `sudo howdy clear` yourself if you actually want the face data gone.
-2. **`scripts/uninstall.sh`** — reverses `install.sh`: removes each root-owned command copy only if it still matches the source in this checkout (and also cleans up symlinks made by older versions), then unlinks the plugin directory only if it is a symlink pointing here. A real plugin directory from `omarchy plugin add` is left for `omarchy plugin remove` to handle. If PAM is still wired to `pam_howdy.so` at this point, it warns loudly and tells you to run `omarchy remove security face` first, but doesn't refuse to continue — unwiring authentication is treated as a decision that command makes, not something `uninstall.sh` does as a side effect.
+2. **`bash scripts/uninstall.sh`** — reverses `install.sh`: removes each root-owned command copy only if it still matches the source in this checkout (and also cleans up symlinks made by older versions), then unlinks the plugin directory only if it is a symlink pointing here. A real plugin directory from `omarchy plugin add` is left for `omarchy plugin remove` to handle. If PAM is still wired to `pam_howdy.so` at this point, it warns loudly and tells you to run `omarchy remove security face` first, but doesn't refuse to continue — unwiring authentication is treated as a decision that command makes, not something `uninstall.sh` does as a side effect.
 3. **`omarchy plugin remove io.github.pb3975.face-auth`** — normal Omarchy plugin removal, drops the clone (or, if you never ran `omarchy plugin add` and only ever used the `install.sh` symlink shortcut, this step doesn't apply — `uninstall.sh` already removed the symlink).
 
 Do these roughly in this order. Running `uninstall.sh` while `pam_howdy.so` is still in `/etc/pam.d/sudo` won't lock you out of anything (it's `sufficient`, password still works, and the commands stay in place until you actually remove the installed copies) but it does leave a dangling reference to a PAM module whose config file is now gone, which is worth cleaning up rather than leaving.
@@ -85,7 +86,7 @@ Read this before you decide how much to trust it.
 When Omarchy ships an update that touches its own lock plugin, this repo's copy silently falls behind — there's no build step that would fail and tell you. Run:
 
 ```
-scripts/resync.sh
+bash scripts/resync.sh
 ```
 
 It checks the recorded checksums against `$OMARCHY_PATH/shell/plugins/lock/{Service,LockView}.qml` (default `$OMARCHY_PATH=/usr/share/omarchy`). If nothing's changed upstream, it's a no-op. If something has, it backs up the current repo copies, copies in the new upstream files, and re-applies `patches/face-lock.patch` with `git apply`. Two outcomes:
@@ -99,6 +100,14 @@ Either way, run `omarchy-restart-shell` afterward — see below for why.
 
 If you're running the dev-shortcut install path (`install.sh`'s symlink into `~/.config/omarchy/plugins/`, not a real `omarchy plugin add` clone), the shell's file watcher (`inotifywait -m -r`) doesn't descend into symlinks. Editing `Service.qml` or `LockView.qml` won't be picked up live the way editing a real plugin checkout would be. Run `omarchy-restart-shell` after every edit you want to see.
 
+### Tests
+
+```
+bash tests/remove-security-face.sh
+```
+
+This runs `omarchy-remove-security-face` against synthetic PAM files in a temporary directory, with `sudo` and the package commands stubbed. It needs no root and no camera, and it never touches your real `/etc/pam.d`. CI runs it on every push and pull request.
+
 ### Repo layout
 
 ```
@@ -111,10 +120,12 @@ scripts/uninstall.sh                 reverses install.sh
 scripts/resync.sh                    rebuilds the patched QML after an Omarchy update
 packaging/howdy-next/PKGBUILD         pinned upstream Howdy source build recipe
 packaging/howdy-next/polkit-camera.conf bounded polkit >=127 camera-access drop-in
-.github/workflows/security-pins.yml   verifies source/model pins and shell syntax
+.github/workflows/security-pins.yml   verifies source/model pins and shell syntax, runs the tests
+tests/remove-security-face.sh        removal tests, no root or camera needed
 scripts/omarchy-hw-ir-camera         hardware probe (hidden from menus, omarchy:hidden)
 scripts/omarchy-setup-security-face  omarchy setup security face
 scripts/omarchy-remove-security-face omarchy remove security face
+CHANGELOG.md                         what changed in each version
 SPEC.md                              design notes / rationale this was built from
 ```
 

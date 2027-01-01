@@ -25,8 +25,15 @@ jobs:
 
       - name: Parse shell and packaging scripts
         run: |
-          bash -n scripts/*.sh scripts/omarchy-*
-          bash -n packaging/howdy-next/PKGBUILD
+          set -euo pipefail
+          # bash -n parses only its first file argument, so check one at a time.
+          for file in scripts/*.sh scripts/omarchy-* tests/*.sh packaging/howdy-next/PKGBUILD; do
+            echo "$file"
+            bash -n "$file"
+          done
+
+      - name: Test face auth removal
+        run: bash tests/remove-security-face.sh
 
       - name: Keep local pins aligned with the verified inputs
         run: |
