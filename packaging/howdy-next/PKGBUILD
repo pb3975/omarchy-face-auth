@@ -1,7 +1,8 @@
 # Maintained by the omarchy-face-auth plugin.
 # This deliberately does not consume the mutable AUR howdy-next PKGBUILD.
 # The source archive is an immutable upstream commit with a verified SHA-256;
-# build/runtime dependencies come only from pacman's signed Arch repositories.
+# build/runtime dependencies come only from pacman's signed repositories: Arch on
+# x86_64, Arch Linux ARM (a separate project with its own keys) on aarch64.
 
 pkgname=howdy-next
 pkgver=3.4.0

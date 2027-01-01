@@ -35,6 +35,9 @@ jobs:
       - name: Test face auth removal
         run: bash tests/remove-security-face.sh
 
+      - name: Test the setup build folder check
+        run: bash tests/setup-build-folder.sh
+
       - name: Keep local pins aligned with the verified inputs
         run: |
           set -euo pipefail

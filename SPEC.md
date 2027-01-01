@@ -50,6 +50,11 @@ way.
 
 ## Backend choice: Howdy
 
+> **Changed in 1.0.1:** the AUR install described in this spec is no longer
+> used. Setup builds `howdy-next` from a pinned upstream commit. Its
+> dependencies come from the signed Arch repositories on x86_64, and from the
+> Arch Linux ARM repositories on ARM. See the Security section of `README.md`.
+
 No `howdy` package in the Arch official repos; it's AUR-only (`howdy` or
 `howdy-git`). It's the de facto Linux equivalent of Windows Hello: opencv +
 dlib face landmark matching, PAM module (`pam_python.so` +

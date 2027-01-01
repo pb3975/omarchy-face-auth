@@ -6,6 +6,9 @@ After you update, rerun `bash scripts/install.sh` from the plugin checkout. The 
 
 ## Unreleased
 
+- Added ARM (`aarch64`) support, contributed and tested on one laptop by [digitizellc](https://github.com/digitizellc). On ARM, build dependencies come from the Arch Linux ARM repositories. See [Security](README.md#security).
+- Setup now builds `howdy-next` in a private folder under `~/.cache` instead of `/tmp`, also by digitizellc. In `/tmp`, 11 of Howdy's own tests failed and stopped setup, on x86_64 as well as ARM.
+- Setup now stops before the build, and lists the folders to fix, if the group or other users can write to `~/.cache` or a folder above it.
 - Added tests for `omarchy remove security face`, which CI now runs.
 - Fixed the CI syntax check. It parsed only the first script it was given, and now parses all of them.
 - Fixed the install and removal steps in the README so they work as written.
